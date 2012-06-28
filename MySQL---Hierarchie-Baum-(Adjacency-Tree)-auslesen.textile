@@ -1,0 +1,298 @@
+h1. [""MySQL""] Hierarchie Baum (Adjacency Tree) auslesen
+
+Das Original ist zu finden unter "yaslaw.info":http://wiki.yaslaw.info/wikka/MySQLTree/
+
+
+h2. Ausgangslage
+
+Das übliche Problem. Wir haben eine Baumstruktur mit beliebig tiefer Verästelung. Nun brauchen wir für eine ID alle ID's des Astes bis hin zur Haubt-ID (Hauptkategorie oder was auch immer)
+
+bq. Dank slimox aus dem Tutorial-Forum habe ich jetzt auch eine Ahnung wie diese Variante des Baums heisst: *Adjacency Tree*---Nachzulesen bei [[http://dev.mysql.com/tech-resources/articles/hierarchical-data.html mysql.com]]
+
+bq. Auf eine Anfrage hin, habe ich das ganze noch um die Spalte title ergänzt.
+
+Folgende Tabelle habe ich mal für die Testdaten
+
+h4. Tabelle `nav`
+
+|_. id |_. parentId |_. title |
+| 1 | _NULL_ | Node #001 |
+| 2 | 1 | Node #002 |
+| 3 | 2 | Node #003 |
+| 4 | 1 | Node #004 |
+| 5 | 4 | Node #005 |
+| 6 | 5 | Node #006 |
+| 7 | 6 | Node #007 |
+| 8 | 2 | Node #008 |
+| 9 | 10 | Node #009 |
+| 10 | 8 | Node #010 |
+| 11 | _NULL_ | Node #011 |
+| 12 | 11 | Node #012 |
+| 13 | 11 | Node #013 |
+
+Das ergibt dann einen Baum der so aussieht
+
+h4. Baumdarstellung
+
+|_. Baum |_. title |
+|01 | Node #001 |
+|+-02 | Node #002 |
+| I+-03 | Node #003 |
+| I+-08 | Node #008 |
+| I+-10 | Node #010 |
+| I+-09 | Node #009 |
+|+-04 | Node #004 |
+|+-05 | Node #005 |
+|+-06 | Node #006 |
+|+-07 | Node #007 |
+|11 | Node #011 |
+|+-12 | Node #012 |
+|+-13 | Node #013 |
+
+
+
+h2. SQL Beispiele
+
+h3. 1) Einfache Pfad-Liste für eine id
+
+Hier habe ich eine zusammenfassung. Das ganze ausführlich und mit Erklärung: [[MySQLTree1]]
+
+Mit dem folgenden SQL kann man den ganzen Ast auslesen. Ich nehme mal die ID 9 als Startpunkt
+Der Ast müsste dann so aussehen: 9 -> 10 -> 8 -> 2 -> 1
+
+<pre><code>
+SELECT
+	nav.id,
+	nav.title
+FROM
+	(
+		SELECT  
+				-- Die letzte ParentID als ID ausgeben
+			@id AS id,
+			-- Die nächste ParentID ermitteln
+			@id := IF(@id IS NOT NULL, (SELECT parentID FROM nav WHERE id = @id), NULL) AS parentID
+		FROM
+			nav,
+			-- Die Variablen initialisieren
+			-- TODO: Hier anstelle der 9 deine Start-ID setzen
+			(SELECT @id := 9) AS vars
+		WHERE
+			@id IS NOT NULL
+	) AS dat
+	-- Das ganze mit der Navigationstabelle verlinken on den Titel 
+	-- und ggf. weitere Informationen auszulesen
+	 INNER JOIN nav
+		ON dat.id = nav.id;
+</code></pre>
+
+
+
+
+Die Ausgabe sieht dann so aus
+
+h4. Ausgabe Beispiel 1
+
+|_. id |_. title |
+| 9 | Node #009 |
+| 10 | Node #010 |
+| 8 | Node #008 |
+| 2 | Node #002 |
+| 1 | Node #001 |
+
+
+h3. 2) Pfad pro id
+
+Oder wenn man den Pfad jedes Eintrages haben will
+
+Hier habe ich eine zusammenfassung. Das ganze ausführlich und mit Erklärung: [[MySQLTree2]]
+
+<pre><code>
+SELECT
+	t.id,
+	GROUP_CONCAT(pathid ORDER BY rownum DESC SEPARATOR '>') AS id_path,
+	GROUP_CONCAT(title ORDER BY rownum DESC SEPARATOR ' -> ') AS title_path
+FROM
+	(
+		SELECT
+			# Zeilennummer. Wird später für die Sortierung des GROUP_CONCAT verwednet
+			@rownum := @rownum+1 AS rownum,
+			# id die für den Pfad verwendet wird
+			IF(@lastid = mylist.id, @pathid := @nextid, @pathid := mylist.id) AS pathid,
+			# bestimmen der nächsten id im Path
+			@nextid := (SELECT p.parentID FROM nav AS p WHERE p.id = @pathid) AS parentID,
+			# Die Node-ID.
+			@lastid := mylist.id AS id
+		FROM
+			# Variablen initialisieren
+			(SELECT @pathid := 0, @lastid := 0, @nextid:= 0, @rownum := 0) AS vars,
+			# Die Tabelle mit sich selber multiplizieren umd genügend
+			# Zeilen zur Verfügung zu haben
+			(SELECT id FROM nav) AS myloop,
+			(SELECT id FROM nav) AS mylist
+		ORDER BY
+			mylist.id,
+			myloop.id				
+	) AS t
+	-- Mit dem INNER join filtern wir auch gleich alle 'gültigen' Kombinationen aus
+	INNER JOIN nav
+		ON t.pathid = nav.id
+GROUP BY
+	id;
+</code></pre>
+
+
+h4. Asugabe von Beispiel 2: Pfad pro id
+
+|_. id |_. id_path |_. title_path |
+| 1 | 1 | Node #001 |
+| 2 | 1>2 | Node #001 -> Node #002 |
+| 3 | 1>2>3 | Node #001 -> Node #002 -> Node #003 |
+| 4 | 1>4 | Node #001 -> Node #004 |
+| 5 | 1>4>5 | Node #001 -> Node #004 -> Node #005 |
+| 6 | 1>4>5>6 | Node #001 -> Node #004 -> Node #005 -> Node #006 |
+| 7 | 1>4>5>6>7 | Node #001 -> Node #004 -> Node #005 -> Node #006 -> Node #007 |
+| 8 | 1>2>8 | Node #001 -> Node #002 -> Node #008 |
+| 9 | 1>2>8>10>9 | Node #001 -> Node #002 -> Node #008 -> Node #010 -> Node #009 |
+| 10 | 1>2>8>10 | Node #001 -> Node #002 -> Node #008 -> Node #010 |
+| 11 | 11 | Node #011 |
+| 12 | 11>12 | Node #011 -> Node #012 |
+| 13 | 11>13 | Node #011 -> Node #013 |
+
+
+h3. 3) Tree-Darstellung
+
+Und hier noch eine Lösung um den Tree wirklich als Tree darzustellen
+
+<pre><code>
+SELECT DISTINCT
+	pathid AS id,
+	tree_level,
+	tree_id_string,
+	tree_title_string,
+	tree_sort
+FROM
+	(
+		SELECT
+			pathid,
+			@tree_level := IF(@last_tree_id = t.id, @tree_level +1, 1) AS tree_level,
+			@last_tree_id := t.id AS id,
+			@tree_sort := IF(@tree_level > 1, CONCAT(@tree_sort, '.', LPAD(pathid, 4, 0)), LPAD(pathid, 4, 0)) AS tree_sort,
+			CONCAT(REPEAT('-', @tree_level-1), t.pathid) AS tree_id_string,
+			CONCAT(REPEAT('-', @tree_level-1), nav.title) AS tree_title_string
+		FROM
+			(
+				SELECT
+					@rownum := @rownum+1 AS rownum,
+					IF(@lastid <> mylist.id, @id := mylist.id, @id) AS pathid,
+					@lastid := mylist.id AS id,
+					@id := (SELECT parentID FROM nav  WHERE id = @id) AS parentID
+				FROM
+					(SELECT @id := 0, @lastid := 0, @rownum := 0) AS vars,
+					(SELECT id FROM nav) AS myloop,
+					(SELECT id FROM nav) AS mylist
+			) AS t
+			INNER JOIN nav
+				ON t.pathid = nav.id
+		ORDER BY 
+			id, 
+			rownum DESC
+	) AS t1
+ORDER BY 
+	tree_sort
+</code></pre>
+
+h4. Ausgabe von Beispiel 3: Tree-Darstellung
+
+|_. id |_. tree_level |_. tree_id_string |_. tree_title_string |_. tree_sort |
+| 1 | 1 | 1 | Node #001 | 0001 |
+| 2 | 2 | -2 | -Node #002 | 0001.0002 |
+| 3 | 3 | --3 | --Node #003 | 0001.0002.0003 |
+| 8 | 3 | --8 | --Node #008 | 0001.0002.0008 |
+| 10 | 4 | ---10 | ---Node #010 | 0001.0002.0008.0010 |
+| 9 | 5 | ----9 | ----Node #009 | 0001.0002.0008.0010.0009 |
+| 4 | 2 | -4 | -Node #004 | 0001.0004 |
+| 5 | 3 | --5 | --Node #005 | 0001.0004.0005 |
+| 6 | 4 | ---6 | ---Node #006 | 0001.0004.0005.0006 |
+| 7 | 5 | ----7 | ----Node #007 | 0001.0004.0005.0006.0007 |
+| 11 | 1 | 11 | Node #011 | 0011 |
+| 12 | 2 | -12 | -Node #012 | 0011.0012 |
+| 13 | 2 | -13 | -Node #013 | 0011.0013 |
+
+
+h3. 4) Alle Unterordner einer id
+
+Natürlich kann es auch interessant sein, den Baum von oben nach unten zu durchsuchen. Die Aufgabenstellung könnte etwa so aussehen: Gib mir alle Unterordner einer bestimmten id.
+Dazu kann an den Code aus Beispiel '{{anchor target="path"}}' als Grundlage nehmen. Wenn wir da die Gruppierung weglassen, haben wir eine Auflistung aller ids mit den dazugehörigen parentids. In diesen parentids kann man nun den Ordner suchen und - tada - alle ids die zu diesem Ordner gehören werden ausgegeben.
+
+<pre><code>
+SELECT
+	nav.id,
+	nav.title
+FROM
+	(
+		SELECT
+			# Zeilennummer. Wird später für die Sortierung des GROUP_CONCAT verwednet
+			@rownum := @rownum+1 AS rownum,
+			# id die für den Pfad verwendet wird
+			IF(@lastid <> mylist.id, @id := mylist.id, @id) AS pathid,
+			# Die Start-Id.
+			@lastid := mylist.id AS id,
+			# bestimmen der nächsten id im Path
+			@id := (SELECT parentID FROM nav  WHERE id = @id) AS parentID
+		FROM
+			# Variablen initialisieren
+			(SELECT @id := 0, @lastid := 0, @rownum := 0) AS vars,
+			# Die Tabelle mit sich selber multiplizieren umd genügend
+			# Zeilen zur Verfügung zu haben
+			(SELECT id FROM nav) AS myloop,
+			(SELECT id FROM nav) AS mylist
+	) AS t
+	INNER JOIN nav
+		ON t.id = nav.id
+WHERE
+	# Wir suchen alle Unterordner der id 2
+	pathid = 2
+</code></pre>
+
+Ergibt mit id=2 das Resultat
+h4. Ausgabe von Beispiel 4: Alle Unterordner einer id
+
+|_. id |_. title |
+| 2 | Node #002 |
+| 3 | Node #003 |
+| 8 | Node #008 |
+| 9 | Node #009 |
+| 10 | Node #010 |
+
+
+[[MySQLTreeToDo]]
+
+
+h3. Beispiel-Script
+
+Und hier die SQLs um die Beispieldaten in eine eigene DB zu importeiren und die Beispiele nachzuspielen
+
+<pre><code>
+-- Create the Table
+CREATE TABLE `nav` (
+	`id` TINYINT(3) UNSIGNED NOT NULL DEFAULT '0',
+	`parentId` TINYINT(3) UNSIGNED NULL DEFAULT NULL,
+	`title` VARCHAR(2) UNSIGNED NULL DEFAULT NULL,
+	PRIMARY KEY (`id`),
+	UNIQUE INDEX `IDX_PARENT` (`parentId`, `id`)
+);
+-- Insert Data
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (1, NULL, 'Node #001');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (2, 1, 'Node #002');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (3, 2, 'Node #003');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (4, 1, 'Node #004');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (5, 4, 'Node #005');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (6, 5, 'Node #006');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (7, 6, 'Node #007');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (8, 2, 'Node #008');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (9, 10, 'Node #009');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (10, 8, 'Node #010');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (11, NULL, 'Node #011');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (12, 11, 'Node #012');
+INSERT INTO `nav` (`id`, `parentId`, `title`) VALUES (13, 11, 'Node #013');
+</code></pre>
