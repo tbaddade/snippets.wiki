@@ -255,6 +255,7 @@ WHERE
 </code></pre>
 
 Ergibt mit id=2 das Resultat
+
 h4. Ausgabe von Beispiel 4: Alle Unterordner einer id
 
 |_. id |_. title |
@@ -263,9 +264,6 @@ h4. Ausgabe von Beispiel 4: Alle Unterordner einer id
 | 8 | Node #008 |
 | 9 | Node #009 |
 | 10 | Node #010 |
-
-
-[[MySQLTreeToDo]]
 
 
 h3. Beispiel-Script
