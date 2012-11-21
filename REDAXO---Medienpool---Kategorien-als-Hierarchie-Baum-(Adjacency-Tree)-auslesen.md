@@ -1,5 +1,4 @@
 
-
 ```php
 <?php
 
@@ -46,7 +45,6 @@ ORDER BY
 
 echo '<pre>';
 $s = rex_sql::factory();
-$s->debugsql = true;
 $results = $s->getArray($query);
 print_r($results);
 echo '</pre>';
