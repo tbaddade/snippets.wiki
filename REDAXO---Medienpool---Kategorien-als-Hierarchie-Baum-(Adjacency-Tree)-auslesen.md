@@ -1,4 +1,9 @@
-```mysql
+
+
+```php
+<?php
+
+$query = '
 SELECT DISTINCT
         pathid AS id,
         tree_level,
@@ -36,4 +41,15 @@ FROM
         ) AS t1
 ORDER BY
         tree_sort
+';
+
+
+echo '<pre>';
+$s = rex_sql::factory();
+$s->debugsql = true;
+$results = $s->getArray($query);
+print_r($results);
+echo '</pre>';
+
+?>
 ```
